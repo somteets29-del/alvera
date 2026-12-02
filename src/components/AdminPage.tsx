@@ -93,6 +93,8 @@ export function AdminPage({ onNavigateHome }: AdminPageProps) {
   const [editCaption, setEditCaption] = useState('');
   const [editCategory, setEditCategory] =
     useState<Exclude<ProjectCategory, 'All'>>('Furnishing Projects');
+  const [editImageFile, setEditImageFile] = useState<File | null>(null);
+  const [savingEdit, setSavingEdit] = useState(false);
   const [confirmReset, setConfirmReset] = useState(false);
 
   useEffect(() => {
@@ -305,11 +307,25 @@ export function AdminPage({ onNavigateHome }: AdminPageProps) {
   };
 
   const deleteItem = async (item: StudioItem) => {
-    await deleteStudioItemFromBackend(item);
-    await updateCatalog((prev) => ({
-      ...prev,
-      items: prev.items.filter((i) => i.id !== item.id),
-    }));
+    setUploadError(null);
+    try {
+      await deleteStudioItemFromBackend(item);
+      await updateCatalog((prev) => ({
+        items: prev.items.filter((i) => i.id !== item.id),
+        overrides: {
+          heroImageSrc:
+            prev.overrides.heroImageSrc === item.imageSrc ? null : prev.overrides.heroImageSrc,
+          heroAlt: prev.overrides.heroImageSrc === item.imageSrc ? null : prev.overrides.heroAlt,
+          aboutImageSrc:
+            prev.overrides.aboutImageSrc === item.imageSrc ? null : prev.overrides.aboutImageSrc,
+          aboutAlt:
+            prev.overrides.aboutImageSrc === item.imageSrc ? null : prev.overrides.aboutAlt,
+        },
+      }));
+      setStatusMessage(`Deleted "${item.label}" from Supabase.`);
+    } catch (err) {
+      setUploadError(err instanceof Error ? err.message : 'Failed to delete item.');
+    }
   };
 
   const startEdit = (item: StudioItem) => {
@@ -317,23 +333,59 @@ export function AdminPage({ onNavigateHome }: AdminPageProps) {
     setEditTitle(item.label);
     setEditCaption(item.caption);
     setEditCategory(item.category);
+    setEditImageFile(null);
   };
 
-  const saveEdit = async (id: string) => {
-    await updateCatalog((prev) => ({
-      ...prev,
-      items: prev.items.map((item) =>
-        item.id === id
-          ? {
-              ...item,
-              label: editTitle.trim() || item.label,
-              caption: editCaption.trim() || item.caption,
-              category: editCategory,
-            }
-          : item
-      ),
-    }));
-    setEditingId(null);
+  const saveEdit = async (item: StudioItem) => {
+    setSavingEdit(true);
+    setUploadError(null);
+    try {
+      let nextImageSrc = item.imageSrc;
+      let nextStoragePath = item.storagePath ?? null;
+      let nextWidth = item.width;
+      let nextHeight = item.height;
+
+      if (editImageFile) {
+        const optimized = await optimizeUploadedImage(editImageFile, 1600, 0.88);
+        const uploaded = await uploadStudioAsset(
+          optimized.blob,
+          item.kind,
+          editImageFile.name
+        );
+        if (item.storagePath && supabase) {
+          await supabase.storage.from('studio-media').remove([item.storagePath]);
+        }
+        nextImageSrc = uploaded.publicUrl;
+        nextStoragePath = uploaded.storagePath;
+        nextWidth = optimized.width;
+        nextHeight = optimized.height;
+      }
+
+      await updateCatalog((prev) => ({
+        ...prev,
+        items: prev.items.map((existing) =>
+          existing.id === item.id
+            ? {
+                ...existing,
+                label: editTitle.trim() || existing.label,
+                caption: editCaption.trim() || existing.caption,
+                category: editCategory,
+                imageSrc: nextImageSrc,
+                storagePath: nextStoragePath,
+                width: nextWidth,
+                height: nextHeight,
+              }
+            : existing
+        ),
+      }));
+      setEditingId(null);
+      setEditImageFile(null);
+      setStatusMessage(`Updated "${editTitle.trim() || item.label}" in Supabase.`);
+    } catch (err) {
+      setUploadError(err instanceof Error ? err.message : 'Failed to save item changes.');
+    } finally {
+      setSavingEdit(false);
+    }
   };
 
   const handleExportJson = () => {
@@ -1033,17 +1085,32 @@ export function AdminPage({ onNavigateHome }: AdminPageProps) {
                           onChange={(e) => setEditCaption(e.target.value)}
                           className="w-full px-3 py-2 bg-[#F5F2EC] border border-[#B7A99A] text-xs"
                         />
+                        <label className="block text-[11px] text-[#51463D] cursor-pointer">
+                          <span className="underline">
+                            {editImageFile ? `New image: ${editImageFile.name}` : 'Replace image file (optional)'}
+                          </span>
+                          <input
+                            type="file"
+                            accept="image/*"
+                            onChange={(e) => setEditImageFile(e.target.files?.[0] ?? null)}
+                            className="sr-only"
+                          />
+                        </label>
                         <div className="flex gap-2">
                           <button
                             type="button"
-                            onClick={() => void saveEdit(item.id)}
-                            className="px-3 py-1.5 bg-[#292824] text-[#F5F2EC] text-[10px] uppercase tracking-wider"
+                            disabled={savingEdit}
+                            onClick={() => void saveEdit(item)}
+                            className="px-3 py-1.5 bg-[#292824] text-[#F5F2EC] disabled:opacity-50 text-[10px] uppercase tracking-wider"
                           >
-                            Save
+                            {savingEdit ? 'Saving...' : 'Save'}
                           </button>
                           <button
                             type="button"
-                            onClick={() => setEditingId(null)}
+                            onClick={() => {
+                              setEditingId(null);
+                              setEditImageFile(null);
+                            }}
                             className="px-3 py-1.5 border border-[#B7A99A] text-[10px] uppercase tracking-wider"
                           >
                             Cancel

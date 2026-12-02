@@ -75,7 +75,7 @@ export function App() {
         <Contact preselectedService={selectedService} />
       </main>
 
-      <Footer onNavigateAdmin={() => navigateTo('/admin')} />
+      <Footer />
     </div>
   );
 }

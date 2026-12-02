@@ -1,11 +1,7 @@
 import { BRAND, NAV_ITEMS, buildWhatsAppUrl } from '../data/content';
 import { Wordmark } from './Wordmark';
 
-interface FooterProps {
-  onNavigateAdmin: () => void;
-}
-
-export function Footer({ onNavigateAdmin }: FooterProps) {
+export function Footer() {
   const year = new Date().getFullYear();
 
   return (
@@ -84,16 +80,7 @@ export function Footer({ onNavigateAdmin }: FooterProps) {
           <p>
             © {year} {BRAND.name}. All rights reserved.
           </p>
-          <div className="flex items-center gap-6">
-            <span className="uppercase tracking-[0.16em] text-[10px]">{BRAND.trustStatus}</span>
-            <button
-              type="button"
-              onClick={onNavigateAdmin}
-              className="uppercase tracking-[0.16em] text-[10px] text-[#E7DED2]/70 hover:text-[#FFFFFF] underline underline-offset-4 transition-colors"
-            >
-              Studio Admin
-            </button>
-          </div>
+          <p className="uppercase tracking-[0.16em] text-[10px]">{BRAND.trustStatus}</p>
         </div>
       </div>
     </footer>
