@@ -286,24 +286,34 @@ export function AdminPage({ onNavigateHome }: AdminPageProps) {
   });
 
   const moveItem = async (id: string, direction: -1 | 1) => {
-    await updateCatalog((prev) => {
-      const idx = prev.items.findIndex((i) => i.id === id);
-      const targetIdx = idx + direction;
-      if (idx === -1 || targetIdx < 0 || targetIdx >= prev.items.length) return prev;
-      const next = [...prev.items];
-      const [moved] = next.splice(idx, 1);
-      next.splice(targetIdx, 0, moved);
-      return { ...prev, items: next };
-    });
+    setUploadError(null);
+    try {
+      await updateCatalog((prev) => {
+        const idx = prev.items.findIndex((i) => i.id === id);
+        const targetIdx = idx + direction;
+        if (idx === -1 || targetIdx < 0 || targetIdx >= prev.items.length) return prev;
+        const next = [...prev.items];
+        const [moved] = next.splice(idx, 1);
+        next.splice(targetIdx, 0, moved);
+        return { ...prev, items: next };
+      });
+    } catch (err) {
+      setUploadError(err instanceof Error ? err.message : 'Failed to reorder items.');
+    }
   };
 
   const toggleHidden = async (id: string) => {
-    await updateCatalog((prev) => ({
-      ...prev,
-      items: prev.items.map((item) =>
-        item.id === id ? { ...item, hidden: !item.hidden } : item
-      ),
-    }));
+    setUploadError(null);
+    try {
+      await updateCatalog((prev) => ({
+        ...prev,
+        items: prev.items.map((item) =>
+          item.id === id ? { ...item, hidden: !item.hidden } : item
+        ),
+      }));
+    } catch (err) {
+      setUploadError(err instanceof Error ? err.message : 'Failed to update visibility.');
+    }
   };
 
   const deleteItem = async (item: StudioItem) => {
@@ -399,10 +409,51 @@ export function AdminPage({ onNavigateHome }: AdminPageProps) {
   };
 
   const handleReset = async () => {
-    await resetStudioCatalog();
-    setConfirmReset(false);
-    setStatusMessage('Restored default extracted ALVERA portfolio and design assets.');
+    setUploadError(null);
+    try {
+      await resetStudioCatalog();
+      setConfirmReset(false);
+      setStatusMessage('Restored default extracted ALVERA portfolio and design assets.');
+    } catch (err) {
+      setUploadError(err instanceof Error ? err.message : 'Failed to reset studio catalog.');
+    }
   };
+
+  // Fail closed if Supabase environment variables are missing (e.g., dev server started before .env)
+  if (!isSupabaseConfigured || !supabase) {
+    return (
+      <div className="min-h-screen bg-[#F5F2EC] text-[#292824] flex flex-col justify-between px-5 sm:px-8 py-8">
+        <header className="mx-auto max-w-7xl w-full flex items-center justify-between">
+          <Wordmark />
+          <button
+            type="button"
+            onClick={onNavigateHome}
+            className="inline-flex items-center gap-2 font-sans text-xs uppercase tracking-[0.18em] text-[#51463D] hover:text-[#292824] underline underline-offset-4"
+          >
+            <ArrowLeft className="w-3.5 h-3.5" aria-hidden="true" />
+            <span>Back to Site</span>
+          </button>
+        </header>
+
+        <main className="mx-auto max-w-md w-full my-12 bg-[#FFFFFF] border border-[#B7A99A]/40 p-8 sm:p-10 space-y-4">
+          <div className="inline-flex items-center gap-2 font-sans text-[10px] uppercase tracking-[0.22em] text-[#8B2E2E]">
+            <Lock className="w-3.5 h-3.5" aria-hidden="true" />
+            <span>Access Locked</span>
+          </div>
+          <h1 className="font-serif text-3xl text-[#292824]">Authentication Unavailable</h1>
+          <p className="font-sans text-sm font-light text-[#51463D] leading-relaxed">
+            Supabase environment variables (<code className="text-[#292824]">VITE_SUPABASE_URL</code>{' '}
+            and <code className="text-[#292824]">VITE_SUPABASE_ANON_KEY</code>) are not loaded in
+            this runtime. Restart the dev server or configure them in your deployment settings.
+          </p>
+        </main>
+
+        <footer className="mx-auto max-w-7xl w-full text-center font-sans text-xs text-[#51463D]">
+          ALVERA Interiors · Protected Studio Access
+        </footer>
+      </div>
+    );
+  }
 
   // Loading state while checking Supabase session
   if (authLoading) {
@@ -416,7 +467,7 @@ export function AdminPage({ onNavigateHome }: AdminPageProps) {
   }
 
   // Supabase Auth Gate when unauthenticated
-  if (isSupabaseConfigured && !session) {
+  if (!session) {
     return (
       <div className="min-h-screen bg-[#F5F2EC] text-[#292824] flex flex-col justify-between px-5 sm:px-8 py-8">
         <header className="mx-auto max-w-7xl w-full flex items-center justify-between">
