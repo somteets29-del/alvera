@@ -41,13 +41,21 @@ interface AdminPageProps {
 
 type AdminFilter = 'all' | 'design' | 'project' | 'uploaded';
 
+const LOCAL_ADMIN_EMAIL = 'admin@alvera.com';
+const LOCAL_ADMIN_PASSWORD = 'alvear.admin';
+const LOCAL_SESSION_KEY = 'alvera_local_admin_session';
+
 const UPLOAD_CATEGORIES = GALLERY_CATEGORIES.filter(
   (c): c is Exclude<ProjectCategory, 'All'> => c !== 'All'
 );
 
 export function AdminPage({ onNavigateHome }: AdminPageProps) {
-  // Supabase Auth state
+  // Auth state (Supabase when configured, local studio fallback otherwise)
   const [session, setSession] = useState<Session | null>(null);
+  const [localAuthenticated, setLocalAuthenticated] = useState<boolean>(() => {
+    if (isSupabaseConfigured || typeof window === 'undefined') return false;
+    return window.localStorage.getItem(LOCAL_SESSION_KEY) === 'true';
+  });
   const [authLoading, setAuthLoading] = useState<boolean>(isSupabaseConfigured);
   const [loginEmail, setLoginEmail] = useState('');
   const [loginPassword, setLoginPassword] = useState('');
@@ -117,20 +125,40 @@ export function AdminPage({ onNavigateHome }: AdminPageProps) {
     };
   }, []);
 
+  const isAuthenticated = isSupabaseConfigured ? Boolean(session) : localAuthenticated;
+  const currentUserEmail = isSupabaseConfigured
+    ? session?.user?.email
+    : localAuthenticated
+      ? LOCAL_ADMIN_EMAIL
+      : undefined;
+
   const handleSignIn = async (e: FormEvent) => {
     e.preventDefault();
-    if (!supabase) return;
     setLoginError(null);
     setSigningIn(true);
     try {
-      const { error } = await supabase.auth.signInWithPassword({
-        email: loginEmail.trim(),
-        password: loginPassword,
-      });
-      if (error) {
-        setLoginError(error.message);
-      } else {
+      if (isSupabaseConfigured && supabase) {
+        const { error } = await supabase.auth.signInWithPassword({
+          email: loginEmail.trim(),
+          password: loginPassword,
+        });
+        if (error) {
+          setLoginError(error.message);
+        } else {
+          setLoginPassword('');
+        }
+        return;
+      }
+
+      if (
+        loginEmail.trim().toLowerCase() === LOCAL_ADMIN_EMAIL &&
+        loginPassword === LOCAL_ADMIN_PASSWORD
+      ) {
+        window.localStorage.setItem(LOCAL_SESSION_KEY, 'true');
+        setLocalAuthenticated(true);
         setLoginPassword('');
+      } else {
+        setLoginError('Invalid admin email or password.');
       }
     } finally {
       setSigningIn(false);
@@ -138,8 +166,12 @@ export function AdminPage({ onNavigateHome }: AdminPageProps) {
   };
 
   const handleSignOut = async () => {
-    if (!supabase) return;
-    await supabase.auth.signOut();
+    if (isSupabaseConfigured && supabase) {
+      await supabase.auth.signOut();
+    } else {
+      window.localStorage.removeItem(LOCAL_SESSION_KEY);
+      setLocalAuthenticated(false);
+    }
     setStatusMessage(null);
   };
 
@@ -419,42 +451,6 @@ export function AdminPage({ onNavigateHome }: AdminPageProps) {
     }
   };
 
-  // Fail closed if Supabase environment variables are missing (e.g., dev server started before .env)
-  if (!isSupabaseConfigured || !supabase) {
-    return (
-      <div className="min-h-screen bg-[#F5F2EC] text-[#292824] flex flex-col justify-between px-5 sm:px-8 py-8">
-        <header className="mx-auto max-w-7xl w-full flex items-center justify-between">
-          <Wordmark />
-          <button
-            type="button"
-            onClick={onNavigateHome}
-            className="inline-flex items-center gap-2 font-sans text-xs uppercase tracking-[0.18em] text-[#51463D] hover:text-[#292824] underline underline-offset-4"
-          >
-            <ArrowLeft className="w-3.5 h-3.5" aria-hidden="true" />
-            <span>Back to Site</span>
-          </button>
-        </header>
-
-        <main className="mx-auto max-w-md w-full my-12 bg-[#FFFFFF] border border-[#B7A99A]/40 p-8 sm:p-10 space-y-4">
-          <div className="inline-flex items-center gap-2 font-sans text-[10px] uppercase tracking-[0.22em] text-[#8B2E2E]">
-            <Lock className="w-3.5 h-3.5" aria-hidden="true" />
-            <span>Access Locked</span>
-          </div>
-          <h1 className="font-serif text-3xl text-[#292824]">Authentication Unavailable</h1>
-          <p className="font-sans text-sm font-light text-[#51463D] leading-relaxed">
-            Supabase environment variables (<code className="text-[#292824]">VITE_SUPABASE_URL</code>{' '}
-            and <code className="text-[#292824]">VITE_SUPABASE_ANON_KEY</code>) are not loaded in
-            this runtime. Restart the dev server or configure them in your deployment settings.
-          </p>
-        </main>
-
-        <footer className="mx-auto max-w-7xl w-full text-center font-sans text-xs text-[#51463D]">
-          ALVERA Interiors · Protected Studio Access
-        </footer>
-      </div>
-    );
-  }
-
   // Loading state while checking Supabase session
   if (authLoading) {
     return (
@@ -466,8 +462,8 @@ export function AdminPage({ onNavigateHome }: AdminPageProps) {
     );
   }
 
-  // Supabase Auth Gate when unauthenticated
-  if (!session) {
+  // Auth Gate when unauthenticated
+  if (!isAuthenticated) {
     return (
       <div className="min-h-screen bg-[#F5F2EC] text-[#292824] flex flex-col justify-between px-5 sm:px-8 py-8">
         <header className="mx-auto max-w-7xl w-full flex items-center justify-between">
@@ -490,8 +486,9 @@ export function AdminPage({ onNavigateHome }: AdminPageProps) {
             </div>
             <h1 className="font-serif text-3xl text-[#292824]">ALVERA Studio Sign In</h1>
             <p className="font-sans text-xs font-light text-[#51463D] leading-relaxed">
-              Sign in with your Supabase studio administrator account to upload designs and
-              projects.
+              {isSupabaseConfigured
+                ? 'Sign in with your Supabase studio administrator account to upload designs and projects.'
+                : 'Sign in with your studio administrator account to upload designs and projects.'}
             </p>
           </div>
 
@@ -510,7 +507,7 @@ export function AdminPage({ onNavigateHome }: AdminPageProps) {
                 autoComplete="email"
                 value={loginEmail}
                 onChange={(e) => setLoginEmail(e.target.value)}
-                placeholder="Info@alverainteriors.com"
+                placeholder="admin@alvera.com"
                 className="w-full px-4 py-3 bg-[#F5F2EC] border border-[#B7A99A]/50 text-[#292824] font-sans text-sm focus:border-[#292824] focus:outline-none"
               />
             </div>
@@ -551,7 +548,9 @@ export function AdminPage({ onNavigateHome }: AdminPageProps) {
         </main>
 
         <footer className="mx-auto max-w-7xl w-full text-center font-sans text-xs text-[#51463D]">
-          ALVERA Interiors · Secured by Supabase Auth &amp; Row Level Security
+          {isSupabaseConfigured
+            ? 'ALVERA Interiors · Secured by Supabase Auth & Row Level Security'
+            : 'ALVERA Interiors · Protected Studio Access'}
         </footer>
       </div>
     );
@@ -570,31 +569,32 @@ export function AdminPage({ onNavigateHome }: AdminPageProps) {
           </div>
 
           <div className="flex flex-wrap items-center gap-2.5">
-            {session?.user?.email && (
+            {currentUserEmail && (
               <span className="hidden md:inline font-sans text-xs text-[#51463D] mr-2">
-                {session.user.email}
+                {currentUserEmail}
               </span>
             )}
 
             {isSupabaseConfigured && session && (
-              <>
-                <button
-                  type="button"
-                  onClick={() => setShowPasswordModal((v) => !v)}
-                  className="inline-flex items-center gap-1.5 px-3.5 py-2 border border-[#B7A99A]/60 text-[#51463D] hover:text-[#292824] transition-colors font-sans text-[11px] uppercase tracking-[0.14em]"
-                >
-                  <KeyRound className="w-3.5 h-3.5" aria-hidden="true" />
-                  <span className="hidden sm:inline">Password</span>
-                </button>
-                <button
-                  type="button"
-                  onClick={() => void handleSignOut()}
-                  className="inline-flex items-center gap-1.5 px-3.5 py-2 border border-[#B7A99A]/60 text-[#51463D] hover:text-[#292824] transition-colors font-sans text-[11px] uppercase tracking-[0.14em]"
-                >
-                  <LogOut className="w-3.5 h-3.5" aria-hidden="true" />
-                  <span>Sign Out</span>
-                </button>
-              </>
+              <button
+                type="button"
+                onClick={() => setShowPasswordModal((v) => !v)}
+                className="inline-flex items-center gap-1.5 px-3.5 py-2 border border-[#B7A99A]/60 text-[#51463D] hover:text-[#292824] transition-colors font-sans text-[11px] uppercase tracking-[0.14em]"
+              >
+                <KeyRound className="w-3.5 h-3.5" aria-hidden="true" />
+                <span className="hidden sm:inline">Password</span>
+              </button>
+            )}
+
+            {isAuthenticated && (
+              <button
+                type="button"
+                onClick={() => void handleSignOut()}
+                className="inline-flex items-center gap-1.5 px-3.5 py-2 border border-[#B7A99A]/60 text-[#51463D] hover:text-[#292824] transition-colors font-sans text-[11px] uppercase tracking-[0.14em]"
+              >
+                <LogOut className="w-3.5 h-3.5" aria-hidden="true" />
+                <span>Sign Out</span>
+              </button>
             )}
 
             <button
@@ -1040,11 +1040,18 @@ export function AdminPage({ onNavigateHome }: AdminPageProps) {
 
             <div className="bg-[#E7DED2]/80 border border-[#B7A99A]/40 p-5 space-y-2">
               <p className="font-sans text-[10px] uppercase tracking-[0.2em] text-[#51463D]">
-                Supabase Security Active
+                {isSupabaseConfigured ? 'Supabase Security Active' : 'Local Studio Storage Active'}
               </p>
               <p className="font-sans text-xs font-light leading-relaxed text-[#51463D]">
-                Protected by Supabase Authentication, PostgreSQL Row Level Security (RLS), and
-                authenticated-only Storage writes on bucket <code className="text-[#292824]">studio-media</code>.
+                {isSupabaseConfigured ? (
+                  <>
+                    Protected by Supabase Authentication, PostgreSQL Row Level Security (RLS), and
+                    authenticated-only Storage writes on bucket{' '}
+                    <code className="text-[#292824]">studio-media</code>.
+                  </>
+                ) : (
+                  'Changes are saved locally in your browser studio catalog (IndexedDB) and publish immediately to the site in this browser.'
+                )}
               </p>
             </div>
           </aside>
